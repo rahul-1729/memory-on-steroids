@@ -1,2 +1,3 @@
-def hello() -> str:
-    return "Hello from memory-on-steroids!"
+"""Memory on Steroids: A modular memory layer for AI agents."""
+
+__version__ = "0.1.0"

@@ -1,0 +1,29 @@
+from memory_on_steroids.models import Memory
+from memory_on_steroids.storage.base import MemoryStore
+
+class InMemoryStore(MemoryStore):
+    """Store memory records in a Python dictionary."""
+
+    def __init__(self)->None:
+        self._memories: dict[str, Memory]={}
+
+    def add (self, memory: Memory)->None:
+        if memory.id in self._memories:
+            raise ValueError(f"Memory already exists: {memory.id}")
+
+        self._memories[memory.id]=memory
+
+    def get(self, memory_id:str)->Memory | None:
+        return self._memories.get(memory_id)
+
+    def update(self, memory: Memory)->None:
+        if memory.id not in self._memories:
+            raise KeyError(f"Memory ot found: {memory.id}")
+
+        self._memories[memory.id]=memory
+
+    def delete(self, memory_id: str)->bool:
+        return self._memories.pop(memory_id,None) is not None
+
+    def list(self):
+        return list(self._memories.values())

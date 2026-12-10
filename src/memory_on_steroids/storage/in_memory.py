@@ -1,6 +1,8 @@
 from __future__ import annotations
+
 from memory_on_steroids.models import Memory, MemoryQuery
 from memory_on_steroids.storage.base import MemoryStore
+
 
 class InMemoryStore(MemoryStore):
     """Store memory records in a Python dictionary."""

@@ -1,8 +1,9 @@
 import pytest
 
 from memory_on_steroids.models import Memory
-from memory_on_steroids.types import MemoryType
 from memory_on_steroids.storage import InMemoryStore
+from memory_on_steroids.types import MemoryType
+
 
 def create_memory(content: str="This is Test memory")->Memory:
     return Memory(

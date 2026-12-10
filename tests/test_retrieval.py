@@ -1,12 +1,13 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from memory_on_steroids.models import Memory, MemoryQuery
+from memory_on_steroids.retrieval.base import MemoryRanker
 from memory_on_steroids.retrieval.engine import RetrievalEngine
 from memory_on_steroids.storage import InMemoryStore
 from memory_on_steroids.types import MemoryType
-from memory_on_steroids.retrieval.base import MemoryRanker
+
 
 class ReverseRanker(MemoryRanker):
     def rank(self,query: str, memories:list[Memory])->list[Memory]:
@@ -139,8 +140,8 @@ def test_retrieve_memories_by_metadata():
 
 def test_retrieve_memories_by_created_after():
 
+    now =  datetime.now(UTC)
     store = InMemoryStore()
-    now =  datetime.now(timezone.utc)
 
 
     memory1 = Memory(
@@ -182,7 +183,7 @@ def test_retrieve_memories_by_created_after():
 def test_retrieve_memories_by_created_before():
 
     store = InMemoryStore()
-    now =  datetime.now(timezone.utc)
+    now =  datetime.now(UTC)
 
 
     memory1 = Memory(
@@ -223,7 +224,6 @@ def test_retrieve_memories_by_created_before():
 
 
 def test_retrieval_uses_ranker():
-    now = datetime.now(timezone.utc)
     store = InMemoryStore()
     memory1 = Memory(
                 content ="The source for this content is conversation with user",
@@ -427,13 +427,37 @@ def test_memory_query_rejects_negative_offset():
         MemoryQuery(offset=-1)
 
 def test_memory_query_rejects_invalid_date_range():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     with pytest.raises(ValueError):
         MemoryQuery(
             created_after=now,
             created_before = now - timedelta(days=1)
         )
+
+def test_atomicity():
+
+    memory = Memory(
+        content="This is to test atomicity",
+        memory_type=MemoryType.EPISODIC,
+        source="wikipedia",
+        metadata={"id": 101, "usecase":"testing atomicity"}
+    )
+
+
+    with pytest.raises(TypeError):
+        memory.update(
+                content="Atomicity Tested",
+                metadata={
+                    "id":101,
+                     "usecase":"atomicity tested"
+                },
+                source=123
+            )
+
+    assert memory.content=="This is to test atomicity"
+    assert memory.source=="wikipedia"
+    assert memory.metadata=={"id": 101, "usecase":"testing atomicity"}
 
 
     

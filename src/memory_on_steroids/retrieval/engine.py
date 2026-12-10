@@ -2,10 +2,10 @@ from datetime import datetime
 from typing import Any
 
 from memory_on_steroids.models import Memory, MemoryQuery
+from memory_on_steroids.retrieval.base import MemoryRanker
 from memory_on_steroids.storage import MemoryStore
 from memory_on_steroids.types import MemoryType
 
-from memory_on_steroids.retrieval.base import MemoryRanker
 
 class RetrievalEngine:
     """Retrieve, filter, and rank memories."""

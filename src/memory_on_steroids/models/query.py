@@ -4,6 +4,7 @@ from typing import Any
 
 from memory_on_steroids.types import MemoryType
 
+
 @dataclass
 class MemoryQuery:
     """Defines the criteria for retrieving memories."""

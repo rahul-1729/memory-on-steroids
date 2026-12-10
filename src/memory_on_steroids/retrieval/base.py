@@ -1,5 +1,7 @@
 from abc import ABC, abstractmethod
+
 from memory_on_steroids.models import Memory
+
 
 class MemoryRanker(ABC):
     """Abstract interface for ranking retrieved memories."""

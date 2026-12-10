@@ -1,4 +1,5 @@
-from memory_on_steroids.models import Memory
+from __future__ import annotations
+from memory_on_steroids.models import Memory, MemoryQuery
 from memory_on_steroids.storage.base import MemoryStore
 
 class InMemoryStore(MemoryStore):
@@ -18,12 +19,41 @@ class InMemoryStore(MemoryStore):
 
     def update(self, memory: Memory)->None:
         if memory.id not in self._memories:
-            raise KeyError(f"Memory ot found: {memory.id}")
+            raise KeyError(f"Memory not found: {memory.id}")
 
         self._memories[memory.id]=memory
 
     def delete(self, memory_id: str)->bool:
         return self._memories.pop(memory_id,None) is not None
 
-    def list(self):
+    def list(self)->list[Memory]:
         return list(self._memories.values())
+
+    def search(self, query:MemoryQuery)-> list[Memory]:
+        """Retrieve memories matching structured query filters"""
+
+        memories=[
+            memory
+            for memory in self._memories.values()
+            if(
+                query.memory_type is None or memory.memory_type == query.memory_type
+            )
+            and (
+                query.source is None or memory.source == query.source
+            )
+            and (
+                query.metadata is None or all(
+                    memory.metadata.get(key)==value
+                    for key, value in query.metadata.items()
+                )
+            )
+            and (
+                query.created_after is None or memory.created_at>=query.created_after
+            )
+            and (
+                query.created_before is None or memory.created_at <= query.created_before
+            )
+        ]
+
+
+        return memories

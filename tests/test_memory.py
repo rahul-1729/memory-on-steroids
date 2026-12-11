@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 
 from memory_on_steroids.models import Memory
@@ -125,3 +127,157 @@ def test_update_rejects_invalid_source():
         memory.update(source=123)
 
     assert memory.source == "Wikipedia"
+
+def test_default_lifecycle_values():
+    memory = Memory(
+        content="check the default values?",
+        memory_type=MemoryType.EPISODIC
+    )
+
+    assert memory.importance ==0.5
+    assert memory.access_count ==0
+    assert memory.last_accessed_at is None
+    assert memory.decay_rate is None
+
+@pytest.mark.parametrize("value",[0.0,0.5,1.0])
+def test_importance_value_range(value):
+    memory=Memory(
+        content="Test the memory importance",
+        memory_type = MemoryType.SEMANTIC,
+        importance=value
+    )
+
+    assert memory.importance == value
+
+@pytest.mark.parametrize("value",[-0.1,-0.5,1.5])
+def test_invalid_importance_values(value):
+
+    with pytest.raises(ValueError):
+        Memory(
+            content="Test the memory importance",
+            memory_type = MemoryType.SEMANTIC,
+            importance=value
+        )
+
+@pytest.mark.parametrize("value",[float("inf"),float("-inf"),float("nan")])
+def test_extreme_importance(value):
+    with pytest.raises(ValueError):
+        Memory(
+            content="testing extreme values",
+            memory_type=MemoryType.SEMANTIC,
+            importance=value
+        )
+
+
+    
+@pytest.mark.parametrize("value",[True,False])
+def test_boolean_importance_rejection(value):
+
+    with pytest.raises(TypeError):
+        Memory(
+                content="Test the memory importance",
+                memory_type = MemoryType.SEMANTIC,
+                importance=value
+            )
+
+     
+
+def test_negative_access_count():
+    with pytest.raises(ValueError):
+        Memory(
+            content="This to negative access count",
+            memory_type=MemoryType.EPISODIC,
+            access_count=-1
+        )
+
+@pytest.mark.parametrize("value",[0,1,10])
+def test_non_negative_access_count(value):
+    memory = Memory(
+                content="This to negative access count",
+                memory_type=MemoryType.EPISODIC,
+                access_count=value
+            )
+
+    assert memory.access_count == value
+
+@pytest.mark.parametrize("value",[0.1,1.5,10.2])
+def test_invalid_access_count(value):
+    with pytest.raises(TypeError):
+        Memory(
+                    content="This to negative access count",
+                    memory_type=MemoryType.EPISODIC,
+                    access_count=value
+                )
+
+@pytest.mark.parametrize("value",[True, False])
+def test_boolean_access_count_rejection(value):
+    with pytest.raises(TypeError):
+        Memory(
+            content="This is to test boolean values in access_count.",
+            memory_type = MemoryType.SEMANTIC,
+            access_count=value
+        )
+
+   
+@pytest.mark.parametrize("value",[-1,-2,-0.1])
+def test_negative_decay_rate(value):
+    with pytest.raises(ValueError):
+        Memory(
+            content = "This to test -ve decay rates",
+            memory_type=MemoryType.EPISODIC,
+            decay_rate=value
+        )
+
+@pytest.mark.parametrize("value",[0.1,0.2,0.6,0.9])
+def test_valid_decay_rate(value):
+    memory=Memory(
+        content="This is to test decay.",
+        memory_type=MemoryType.WORKING,
+        decay_rate=value
+    )
+    assert memory.decay_rate == value
+
+@pytest.mark.parametrize("value",[True,False])
+def test_boolean_decay_rate_rejection(value):
+    with pytest.raises(TypeError):
+        Memory(
+            content="Testing boolean decay rate",
+            memory_type=MemoryType.EPISODIC,
+            decay_rate=value
+        )
+ 
+
+
+@pytest.mark.parametrize("value",[float("inf"), float("-inf"), float("nan")])
+def test_extreme_decay_rate(value):
+    with pytest.raises(ValueError):
+        Memory(
+            content="This is to test extreme values.",
+            memory_type=MemoryType.SEMANTIC,
+            decay_rate=value
+        )
+    
+
+def test_last_access_at():
+    naive_timestamp = datetime.now()
+
+    with pytest.raises(ValueError):
+        Memory(
+            content="Testing last access",
+            memory_type=MemoryType.SEMANTIC,
+            last_accessed_at=naive_timestamp,
+        )
+
+     
+
+def test_valid_timezone_aware_last_accessed_at():
+    timestamp = datetime.now(UTC)
+
+    memory = Memory(
+        content="Testing valid timestamp.",
+        memory_type=MemoryType.SEMANTIC,
+        last_accessed_at=timestamp,
+    )
+
+    assert memory.last_accessed_at == timestamp
+

@@ -1,3 +1,4 @@
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -18,6 +19,10 @@ class Memory:
 
     content: str
     memory_type: MemoryType
+    importance: float = 0.5
+    access_count: int =0
+    last_accessed_at:datetime | None = None
+    decay_rate: float | None=None
 
     id: str = field(default_factory=lambda: str(uuid4()))
 
@@ -44,6 +49,35 @@ class Memory:
 
         if self.updated_at < self.created_at:
             raise ValueError("updated_at cannot be earlier than created at")
+
+        # Validate importance
+        if isinstance(self.importance,bool) or not isinstance(self.importance,(int,float)):
+            raise TypeError("importance must be a number")
+
+        if not math.isfinite(self.importance) or not 0.0<=self.importance <=1.0:
+            raise ValueError("importance must be between 0.o to 1.0")
+
+        # Validate access count
+        if isinstance(self.access_count,bool) or not isinstance(self.access_count,int):
+            raise TypeError("access_count must be an integer")
+
+        if self.access_count < 0:
+            raise ValueError("access count cannot be negative")
+
+        # Validate decay rate
+        if self.decay_rate is not None:
+            if isinstance(self.decay_rate,bool) or not isinstance(self.decay_rate, (int,float)):
+                raise TypeError("decay_rate must be a number")
+
+            if not math.isfinite(self.decay_rate) or self.decay_rate <0:
+                raise ValueError("decay_rate must be finite and non-negative")
+
+        #validate last accessed timestamp
+        if self.last_accessed_at is not None and (
+                self.last_accessed_at.tzinfo is None or self.last_accessed_at.utcoffset() is None
+            ):
+                raise ValueError("last_accessed_at must be timezone-aware")
+
 
 
     def update(

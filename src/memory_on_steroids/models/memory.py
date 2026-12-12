@@ -55,7 +55,7 @@ class Memory:
             raise TypeError("importance must be a number")
 
         if not math.isfinite(self.importance) or not 0.0<=self.importance <=1.0:
-            raise ValueError("importance must be between 0.o to 1.0")
+            raise ValueError("importance must be between 0.0 to 1.0")
 
         # Validate access count
         if isinstance(self.access_count,bool) or not isinstance(self.access_count,int):

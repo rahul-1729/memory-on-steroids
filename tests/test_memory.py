@@ -281,3 +281,57 @@ def test_valid_timezone_aware_last_accessed_at():
 
     assert memory.last_accessed_at == timestamp
 
+
+#access
+
+def test_record_first_access():
+    memory=Memory(
+        content="User prefers Python",
+        memory_type=MemoryType.SEMANTIC
+    )
+
+    memory.record_access()
+
+    assert memory.access_count==1
+    assert memory.last_accessed_at is not None
+
+def test_record_multiple_accesses():
+    memory=Memory(
+        content = "User prefers Python",
+        memory_type = MemoryType.SEMANTIC,
+    )
+
+    memory.record_access()
+    memory.record_access()
+    memory.record_access()
+
+    assert memory.access_count == 3
+
+def test_record_access_does_not_modify_memory():
+    memory = Memory(
+        content="This is to test access.",
+        memory_type=MemoryType.EPISODIC
+    )
+
+    original_content = memory.content
+    original_created_at = memory.created_at
+    original_updated_at = memory.updated_at
+
+    memory.record_access()
+
+    assert memory.content == original_content
+    assert memory.created_at == original_created_at
+    assert memory.updated_at == original_updated_at
+
+def test_record_access_preserves_importance_and_decay_rate():
+    memory = Memory(
+        content="User prefers Python",
+        memory_type=MemoryType.SEMANTIC,
+        importance=0.8,
+        decay_rate=0.1
+    )
+
+    memory.record_access()
+
+    assert memory.importance ==0.8
+    assert memory.decay_rate ==0.1

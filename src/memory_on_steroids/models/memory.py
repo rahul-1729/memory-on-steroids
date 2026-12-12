@@ -118,3 +118,9 @@ class Memory:
             self.source = source
 
         self.updated_at = datetime.now(UTC)
+
+    def record_access(self) -> None:
+        """Record a successful access to this memory."""
+
+        self.access_count+=1
+        self.last_accessed_at = datetime.now(UTC)

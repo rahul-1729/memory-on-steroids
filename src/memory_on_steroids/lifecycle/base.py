@@ -9,5 +9,5 @@ class LifecycleStrategy(ABC):
 
     @abstractmethod
     def score(self, memory: Memory,*,now:datetime, decay_rate: float)->float:
-        """Return a normalized lifecycle score between 0.0 and 0.1."""
+        """Return a normalized lifecycle score between 0.0 and 1.0"""
         raise NotImplementedError

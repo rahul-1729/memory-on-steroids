@@ -1,7 +1,9 @@
 import pytest
+
 from memory_on_steroids.models import Memory
 from memory_on_steroids.retrieval.fusion import RankFusion
 from memory_on_steroids.types import MemoryType
+
 
 def test_rank_fusion_combines_two_rankings():
     memory_a=Memory(

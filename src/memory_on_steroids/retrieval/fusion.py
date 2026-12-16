@@ -1,6 +1,7 @@
 from memory_on_steroids.models import Memory
 
-class RankFusion():
+
+class RankFusion:
     """Combine multiple ranked memory lists using Reciprocal Rank Fusion."""
 
     def __init__(

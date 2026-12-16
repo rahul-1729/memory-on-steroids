@@ -1,8 +1,10 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
+from memory_on_steroids.lifecycle.engine import LifecycleEngine
 from memory_on_steroids.models import Memory, MemoryQuery
 from memory_on_steroids.retrieval.base import MemoryRanker
+from memory_on_steroids.retrieval.fusion import RankFusion
 from memory_on_steroids.storage import MemoryStore
 from memory_on_steroids.types import MemoryType
 
@@ -13,10 +15,14 @@ class RetrievalEngine:
     def __init__(
             self,
             store: MemoryStore,
-            ranker: MemoryRanker | None = None
+            ranker: MemoryRanker | None = None,
+            lifecycle_engine: LifecycleEngine | None = None,
+            rank_fusion: RankFusion | None= None
     ) -> None:
         self.store = store
         self.ranker = ranker
+        self.lifecycle_engine = lifecycle_engine
+        self.rank_fusion = (rank_fusion if rank_fusion is not None else RankFusion())
 
     def retrieve(
             self,
@@ -28,6 +34,8 @@ class RetrievalEngine:
             created_before: datetime | None = None,
             limit: int | None = None,
             offset: int =0,
+            *,
+            now: datetime | None = None
 
 
     ) -> list[Memory]:
@@ -48,12 +56,52 @@ class RetrievalEngine:
 
         filtered_memories = self.store.search(memory_query)
 
+        if self.lifecycle_engine is not None:
+            if now is None:
+                now = datetime.now(UTC)
+
+            if now.tzinfo is None or now.utcoffset() is None:
+                raise ValueError("now must be timezone-aware")
+
         
+        relevance_ranking = None
+        lifecycle_ranking = None
+
+        # Generate relevance ranking.
         if self.ranker is not None:
-             filtered_memories = self.ranker.rank(
-                  query,
-                  filtered_memories,
-             )
+            relevance_ranking = self.ranker.rank(
+                query,
+                filtered_memories
+            )
+
+        # Generate lifecycle ranking.
+        if self.lifecycle_engine is not None:
+            lifecycle_scores = {
+                memory.id: self.lifecycle_engine.score(
+                    memory,
+                    now=now
+                )
+                for memory in filtered_memories
+            }
+
+            lifecycle_ranking = sorted(
+                filtered_memories,
+                key=lambda memory: lifecycle_scores[memory.id],
+                reverse = True
+            )
+
+            # Combine both rankings when both are available.
+
+        if relevance_ranking is not None and lifecycle_ranking is not None:
+            filtered_memories = self.rank_fusion.combine(
+                relevance_ranking,
+                lifecycle_ranking
+            )
+        elif relevance_ranking is not None:
+            filtered_memories = relevance_ranking
+
+        elif lifecycle_ranking is not None:
+            filtered_memories = lifecycle_ranking
 
         filtered_memories = filtered_memories[offset:]
 

@@ -4,7 +4,11 @@ from uuid import uuid4
 
 import pytest
 
-from memory_on_steroids.models.adaptive import AdaptiveFeedback
+from memory_on_steroids.models.adaptive import (
+    DEFAULT_ADAPTIVE_WEIGHTS,
+    AdaptiveFeedback,
+    AdaptiveModel,
+)
 from memory_on_steroids.types.feedback_source import FeedbackSource
 
 
@@ -161,3 +165,133 @@ def test_adaptive_feedback_rejects_datetime_without_utc_offset(valid_feedback_da
 
     with pytest.raises(ValueError, match="created_at must be timezone-aware"):
         AdaptiveFeedback(**valid_feedback_data)
+
+def test_adaptive_model_creation():
+    model = AdaptiveModel()
+
+    assert model.weights == DEFAULT_ADAPTIVE_WEIGHTS
+    assert model.bias == 0.0
+    assert model.sample_count == 0
+    assert model.version == 1
+    assert model.updated_at.tzinfo is not None
+
+
+def test_adaptive_model_uses_independent_weights():
+    model_a = AdaptiveModel()
+    model_b = AdaptiveModel()
+
+    model_a.weights["creation_age"] = -0.8
+
+    assert model_b.weights["creation_age"] == -0.4
+
+
+def test_adaptive_model_accepts_custom_weights():
+    weights = {
+        "creation_age": -0.5,
+        "last_access_age": -0.7,
+        "importance": 0.8,
+        "access_frequency": 0.3,
+    }
+
+    model = AdaptiveModel(weights=weights)
+
+    assert model.weights == weights
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [
+        None,
+        [],
+        "invalid",
+    ],
+)
+def test_adaptive_model_rejects_invalid_weights_type(weights):
+    with pytest.raises(TypeError, match="weights must be a dictionary"):
+        AdaptiveModel(weights=weights)
+
+
+def test_adaptive_model_rejects_missing_feature():
+    weights = DEFAULT_ADAPTIVE_WEIGHTS.copy()
+    weights.pop("creation_age")
+
+    with pytest.raises(ValueError, match="exactly the expected features"):
+        AdaptiveModel(weights=weights)
+
+
+def test_adaptive_model_rejects_unknown_feature():
+    weights = DEFAULT_ADAPTIVE_WEIGHTS.copy()
+    weights["unknown_feature"] = 0.5
+
+    with pytest.raises(ValueError, match="exactly the expected features"):
+        AdaptiveModel(weights=weights)
+
+
+@pytest.mark.parametrize("weight", [True, False, "0.5", None])
+def test_adaptive_model_rejects_invalid_weight_type(weight):
+    weights = DEFAULT_ADAPTIVE_WEIGHTS.copy()
+    weights["creation_age"] = weight
+
+    with pytest.raises(TypeError, match="weight for creation_age must be a numeric"):
+        AdaptiveModel(weights=weights)
+
+
+@pytest.mark.parametrize("weight", [float("nan"), float("inf"), -float("inf")])
+def test_adaptive_model_rejects_non_finite_weight(weight):
+    weights = DEFAULT_ADAPTIVE_WEIGHTS.copy()
+    weights["creation_age"] = weight
+
+    with pytest.raises(ValueError, match="weight for creation_age must be finite"):
+        AdaptiveModel(weights=weights)
+
+
+def test_adaptive_model_rejects_invalid_bias_type():
+    with pytest.raises(TypeError, match="bias must be numeric"):
+        AdaptiveModel(bias=True)
+
+
+@pytest.mark.parametrize("bias", [float("nan"), float("inf"), -float("inf")])
+def test_adaptive_model_rejects_non_finite_bias(bias):
+    with pytest.raises(ValueError, match="bias must be finite"):
+        AdaptiveModel(bias=bias)
+
+
+def test_adaptive_model_rejects_invalid_sample_count_type():
+    with pytest.raises(TypeError, match="sample_count must be an integer"):
+        AdaptiveModel(sample_count=True)
+
+
+def test_adaptive_model_rejects_negative_sample_count():
+    with pytest.raises(ValueError, match="sample_count cannot be negative"):
+        AdaptiveModel(sample_count=-1)
+
+
+def test_adaptive_model_rejects_invalid_version_type():
+    with pytest.raises(TypeError, match="version must be an integer"):
+        AdaptiveModel(version=True)
+
+
+def test_adaptive_model_rejects_non_positive_version():
+    with pytest.raises(ValueError, match="version must be positive"):
+        AdaptiveModel(version=0)
+
+
+def test_adaptive_model_accepts_custom_updated_at():
+    timestamp = datetime.now(UTC)
+
+    model = AdaptiveModel(updated_at=timestamp)
+
+    assert model.updated_at == timestamp
+
+
+def test_adaptive_model_rejects_invalid_updated_at_type():
+    with pytest.raises(TypeError, match="updated_at must be a datetime"):
+        AdaptiveModel(updated_at="2026-12-18")
+
+
+def test_adaptive_model_rejects_naive_updated_at():
+    timestamp = datetime(2026, 12, 18)
+
+    with pytest.raises(ValueError, match="updated_at must be timezone-aware"):
+        AdaptiveModel(updated_at=timestamp)
+

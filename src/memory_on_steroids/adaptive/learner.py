@@ -61,11 +61,43 @@ class AdaptiveLearningConfig:
 class AdaptiveLearner:
     """Learn memory usefulness from feedback using online logistic regression."""
 
+    EXPECTED_FEATURES =frozenset({
+            "creation_age",
+            "last_access_age",
+            "importance",
+            "access_frequency"})
+    
     def __init__(
         self,
         config: AdaptiveLearningConfig | None = None,
     ) -> None:
         self.config = config or AdaptiveLearningConfig()
+
+    def _validate_inputs(
+            self,
+            model: AdaptiveModel,
+            features: dict[str,float],
+            feedback: AdaptiveFeedback | None = None
+    ) -> None:
+        """Validate model, feature value, and optional feedback."""
+
+        if not isinstance(model, AdaptiveModel):
+            raise TypeError("model must be an AdaptiveModel")
+        if not isinstance(features,dict):
+            raise TypeError("features must be a dictionary")
+        if set(features) != self.EXPECTED_FEATURES:
+            raise ValueError("features must contain exactly the expected features names")
+        for feature_name, feature_value in features.items():
+            if isinstance(feature_value, bool) or not isinstance(feature_value, (int, float)):
+                raise TypeError(f"{feature_name} must be numeric")
+
+            if not math.isfinite(feature_value):
+                raise ValueError(f"{feature_name} must be finite")
+            if not 0.0 <= feature_value <=1.0:raise ValueError(f"{feature_name} must be between 0.0 and 1.0")
+
+        if feedback is not None and not isinstance(feedback, AdaptiveFeedback):
+            raise TypeError("feedback must be an AdaptiveFeedback")
+        
 
     @staticmethod
     def _sigmoid(value: float) -> float:
@@ -80,6 +112,7 @@ class AdaptiveLearner:
         model: AdaptiveModel,
         features: dict[str, float],
     ) -> float:
+        self._validate_inputs(model,features)
         weighted_sum = model.bias
 
         for feature_name, feature_value in features.items():
@@ -93,6 +126,7 @@ class AdaptiveLearner:
         features: dict[str, float],
         feedback: AdaptiveFeedback,
     ) -> tuple[dict[str, float], float]:
+        self._validate_inputs(model,features,feedback)
         prediction = self.predict(model, features)
         error = prediction - feedback.usefulness
 

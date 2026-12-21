@@ -320,3 +320,85 @@ def test_zero_confidence_with_zero_regularization_does_not_change_parameters(
     assert updated_model.bias == model.bias
     assert updated_model.sample_count == model.sample_count + 1
 
+
+def test_rejects_non_dictionary_features(learner, model):
+    with pytest.raises(TypeError, match="features must be a dictionary"):
+        learner.predict(model, ["invalid"])
+
+
+def test_rejects_missing_features(learner, model, features):
+    invalid_features = features.copy()
+    invalid_features.pop("importance")
+
+    with pytest.raises(ValueError, match="exactly the expected"):
+        learner.predict(model, invalid_features)
+
+
+def test_rejects_unexpected_features(learner, model, features):
+    invalid_features = features.copy()
+    invalid_features["unexpected_feature"] = 0.5
+
+    with pytest.raises(ValueError, match="exactly the expected"):
+        learner.predict(model, invalid_features)
+
+
+def test_rejects_invalid_model(learner, features):
+    with pytest.raises(TypeError, match="model must be an AdaptiveModel"):
+        learner.predict("invalid", features)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["invalid", None, [], {}],
+)
+def test_rejects_non_numeric_feature_values(learner, model, features, value):
+    invalid_features = features.copy()
+    invalid_features["importance"] = value
+
+    with pytest.raises(TypeError, match="must be numeric"):
+        learner.predict(model, invalid_features)
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_rejects_boolean_feature_values(learner, model, features, value):
+    invalid_features = features.copy()
+    invalid_features["importance"] = value
+
+    with pytest.raises(TypeError, match="must be numeric"):
+        learner.predict(model, invalid_features)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [float("nan"), float("inf"), float("-inf")],
+)
+def test_rejects_non_finite_feature_values(learner, model, features, value):
+    invalid_features = features.copy()
+    invalid_features["importance"] = value
+
+    with pytest.raises(ValueError, match="must be finite"):
+        learner.predict(model, invalid_features)
+
+
+@pytest.mark.parametrize("value", [-0.01, 1.01])
+def test_rejects_out_of_range_feature_values(learner, model, features, value):
+    invalid_features = features.copy()
+    invalid_features["importance"] = value
+
+    with pytest.raises(ValueError, match="between 0.0 and 1.0"):
+        learner.predict(model, invalid_features)
+
+
+@pytest.mark.parametrize("value", [0.0, 1.0])
+def test_accepts_feature_boundary_values(learner, model, features, value):
+    valid_features = features.copy()
+    valid_features["importance"] = value
+
+    prediction = learner.predict(model, valid_features)
+
+    assert 0.0 <= prediction <= 1.0
+
+
+def test_rejects_invalid_feedback(learner, model, features):
+    with pytest.raises(TypeError, match="feedback must be an AdaptiveFeedback"):
+        learner.calculate_gradients(model, features, "invalid")

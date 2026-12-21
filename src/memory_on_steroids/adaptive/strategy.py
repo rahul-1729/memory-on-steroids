@@ -8,11 +8,27 @@ from memory_on_steroids.models import AdaptiveModel, Memory
 class AdaptiveStrategy:
     """Predict memory lifecycle priority using an adaptive logistic regression model."""
 
-    def __init__(self,
-                 model: AdaptiveModel,
-                 feature_extractor: AdaptiveFeatureExtractor | None = None) -> None:
-        if not isinstance(model,AdaptiveModel):
+    def __init__(
+    self,
+    model: AdaptiveModel,
+    feature_extractor: AdaptiveFeatureExtractor | None = None,
+    *,
+    baseline_model: AdaptiveModel | None = None,
+    min_samples: int = 5,
+) -> None:
+        if not isinstance(model, AdaptiveModel):
             raise TypeError("model must be an AdaptiveModel")
+
+        if baseline_model is not None and not isinstance(
+            baseline_model, AdaptiveModel
+        ):
+            raise TypeError("baseline_model must be an AdaptiveModel")
+
+        if isinstance(min_samples, bool) or not isinstance(min_samples, int):
+            raise TypeError("min_samples must be an integer")
+
+        if min_samples < 1:
+            raise ValueError("min_samples must be at least 1")
 
         if feature_extractor is None:
             feature_extractor = AdaptiveFeatureExtractor()
@@ -21,8 +37,19 @@ class AdaptiveStrategy:
             raise TypeError(
                 "feature_extractor must be an AdaptiveFeatureExtractor"
             )
+
         self.model = model
+        self.baseline_model = (
+    baseline_model if baseline_model is not None else AdaptiveModel()
+)
         self.feature_extractor = feature_extractor
+        self.min_samples = min_samples
+
+    def _get_active_model(self) -> AdaptiveModel:
+        if self.model.sample_count < self.min_samples:
+            return self.baseline_model
+
+        return self.model
 
     @staticmethod
     def _sigmoid(value: float) -> float:
@@ -47,11 +74,12 @@ class AdaptiveStrategy:
             decay_rate = decay_rate
         )
 
-        weighted_sum = self.model.bias
+        active_model = self._get_active_model()
 
-        for feature_name , feature_value in features.items():
+        weighted_sum = active_model.bias
+
+        for feature_name, feature_value in features.items():
             weighted_sum += (
-                self.model.weights[feature_name]*feature_value
+                active_model.weights[feature_name] * feature_value
             )
-
         return self._sigmoid(weighted_sum)

@@ -55,6 +55,7 @@ def test_uses_all_model_weights(memory, now):
             "access_frequency": 4.0,
         },
         bias=0.5,
+        sample_count=5
     )
 
     strategy = AdaptiveStrategy(model)
@@ -81,7 +82,7 @@ def test_uses_all_model_weights(memory, now):
 
 
 def test_uses_model_bias(memory, now):
-    model = AdaptiveModel(bias=2.0)
+    model = AdaptiveModel(bias=2.0, sample_count=5)
     strategy = AdaptiveStrategy(model)
 
     score = strategy.score(memory, now=now, decay_rate=0.1)
@@ -90,8 +91,8 @@ def test_uses_model_bias(memory, now):
 
 
 def test_higher_bias_produces_higher_score(memory, now):
-    low_bias_strategy = AdaptiveStrategy(AdaptiveModel(bias=-1.0))
-    high_bias_strategy = AdaptiveStrategy(AdaptiveModel(bias=1.0))
+    low_bias_strategy = AdaptiveStrategy(AdaptiveModel(bias=-1.0, sample_count=5))
+    high_bias_strategy = AdaptiveStrategy(AdaptiveModel(bias=1.0, sample_count=5))
 
     low_score = low_bias_strategy.score(
         memory,
@@ -126,7 +127,7 @@ def test_rejects_invalid_feature_extractor(model):
     [1000.0, 10000.0, 1e100],
 )
 def test_handles_large_positive_weighted_sum(memory, now, bias):
-    strategy = AdaptiveStrategy(AdaptiveModel(bias=bias))
+    strategy = AdaptiveStrategy(AdaptiveModel(bias=bias, sample_count=5))
 
     score = strategy.score(memory, now=now, decay_rate=0.1)
 
@@ -138,7 +139,7 @@ def test_handles_large_positive_weighted_sum(memory, now, bias):
     [-1000.0, -10000.0, -1e100],
 )
 def test_handles_large_negative_weighted_sum(memory, now, bias):
-    strategy = AdaptiveStrategy(AdaptiveModel(bias=bias))
+    strategy = AdaptiveStrategy(AdaptiveModel(bias=bias, sample_count=5))
 
     score = strategy.score(memory, now=now, decay_rate=0.1)
 
@@ -183,3 +184,63 @@ def test_sigmoid_handles_zero():
 def test_sigmoid_handles_large_values():
     assert AdaptiveStrategy._sigmoid(1000.0) == pytest.approx(1.0)
     assert AdaptiveStrategy._sigmoid(-1000.0) == pytest.approx(0.0)
+
+@pytest.mark.parametrize("sample_count", [0, 4])
+def test_uses_baseline_model_before_minimum_samples(
+    memory, now, sample_count
+):
+    baseline_model = AdaptiveModel(bias=2.0)
+    learned_model = AdaptiveModel(
+        bias=-2.0,
+        sample_count=sample_count,
+    )
+
+    strategy = AdaptiveStrategy(
+        learned_model,
+        baseline_model=baseline_model,
+        min_samples=5,
+    )
+
+    baseline_control = AdaptiveStrategy(
+        AdaptiveModel(
+            weights=baseline_model.weights.copy(),
+            bias=baseline_model.bias,
+            sample_count=5,
+        )
+    )
+
+    actual = strategy.score(memory, now=now, decay_rate=0.1)
+    expected = baseline_control.score(memory, now=now, decay_rate=0.1)
+
+    assert actual == pytest.approx(expected)
+
+@pytest.mark.parametrize("sample_count", [5, 6])
+def test_uses_learned_model_at_minimum_samples(
+    memory, now, sample_count
+):
+    baseline_model = AdaptiveModel(bias=-2.0)
+    learned_model = AdaptiveModel(
+        bias=2.0,
+        sample_count=sample_count,
+    )
+
+    strategy = AdaptiveStrategy(
+        learned_model,
+        baseline_model=baseline_model,
+        min_samples=5,
+    )
+
+    learned_control = AdaptiveStrategy(
+        AdaptiveModel(
+            weights=learned_model.weights.copy(),
+            bias=learned_model.bias,
+            sample_count=5,
+        )
+    )
+
+    actual = strategy.score(memory, now=now, decay_rate=0.1)
+    expected = learned_control.score(
+        memory, now=now, decay_rate=0.1
+    )
+
+    assert actual == pytest.approx(expected)

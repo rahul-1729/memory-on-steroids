@@ -6,8 +6,14 @@ from memory_on_steroids.models.memory import Memory
 
 
 class ExponentialStrategy(LifecycleStrategy):
-    def score(self, memory: Memory, *, now: datetime, decay_rate: float)-> float:
+    def score(self, memory: Memory, *, now: datetime, decay_rate: float, agent_id: str | None=None)-> float:
         """The rate is measured in per day and the final output is in between 0 to 1"""
+
+        if not isinstance(agent_id, str):
+            raise TypeError("agent_id must be a string")
+
+        if not agent_id.strip():
+             raise ValueError("agent_id cannot be empty")
 
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("now must be timezone-aware")

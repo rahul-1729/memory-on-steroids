@@ -2,10 +2,15 @@ from datetime import UTC, datetime
 
 import pytest
 
+from memory_on_steroids.adaptive.state.in_memory import (
+    InMemoryAdaptiveStateStore,
+)
+from memory_on_steroids.adaptive.strategy import AdaptiveStrategy
 from memory_on_steroids.config import MemoryConfig
 from memory_on_steroids.lifecycle.engine import LifecycleEngine
 from memory_on_steroids.lifecycle.strategies.exponential import ExponentialStrategy
 from memory_on_steroids.lifecycle.strategies.hybrid import HybridStrategy
+from memory_on_steroids.models import AdaptiveModel
 from memory_on_steroids.models.memory import Memory
 from memory_on_steroids.types.decay_strategy import DecayStrategy
 from memory_on_steroids.types.memory_type import MemoryType
@@ -137,3 +142,160 @@ def test_lifecycle_engine_rejects_naive_now():
             memory,
             now = datetime(2025,1,1),
         )
+
+
+def test_adaptive_strategy_scores_memory_with_agent_id():
+    memory = Memory(
+        content="Python is a programming language.",
+        memory_type=MemoryType.WORKING,
+        created_at=datetime(2025, 1, 1, tzinfo=UTC),
+    )
+
+    state_store = InMemoryAdaptiveStateStore()
+    state_store.save(
+        "agent-1",
+        AdaptiveModel(sample_count=5),
+    )
+
+    adaptive_strategy = AdaptiveStrategy(state_store)
+
+    engine = LifecycleEngine(
+        config=MemoryConfig(decay_strategy=DecayStrategy.ADAPTIVE),
+        adaptive_strategy=adaptive_strategy,
+    )
+
+    score = engine.score(
+        memory,
+        now=datetime(2026, 1, 1, tzinfo=UTC),
+        agent_id="agent-1",
+    )
+
+    assert 0.0 <= score <= 1.0
+
+
+def test_adaptive_strategy_requires_agent_id():
+    memory = Memory(
+        content="Python is a programming language.",
+        memory_type=MemoryType.WORKING,
+        created_at=datetime(2025, 1, 1, tzinfo=UTC),
+    )
+
+    state_store = InMemoryAdaptiveStateStore()
+    adaptive_strategy = AdaptiveStrategy(state_store)
+
+    engine = LifecycleEngine(
+        config=MemoryConfig(decay_strategy=DecayStrategy.ADAPTIVE),
+        adaptive_strategy=adaptive_strategy,
+    )
+
+    with pytest.raises(TypeError, match="agent_id must be a string"):
+        engine.score(
+            memory,
+            now=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    with pytest.raises(ValueError, match="agent_id cannot be empty"):
+        engine.score(
+            memory,
+            now=datetime(2026, 1, 1, tzinfo=UTC),
+            agent_id="",
+        )
+
+
+@pytest.mark.parametrize(
+    "memory_type",
+    [MemoryType.SEMANTIC, MemoryType.PROCEDURAL],
+)
+def test_adaptive_batch_scoring_preserves_persistent_memories(memory_type):
+    memory = Memory(
+        content="Important long-term knowledge.",
+        memory_type=memory_type,
+        created_at=datetime(2025, 1, 1, tzinfo=UTC),
+    )
+
+    state_store = InMemoryAdaptiveStateStore()
+    adaptive_strategy = AdaptiveStrategy(state_store)
+
+    engine = LifecycleEngine(
+        config=MemoryConfig(decay_strategy=DecayStrategy.ADAPTIVE),
+        adaptive_strategy=adaptive_strategy,
+    )
+
+    scores = engine.score_many(
+        [memory],
+        now=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+
+    assert scores[memory.id] == 1.0
+
+
+def test_adaptive_batch_scoring_respects_explicit_decay_override():
+    memory = Memory(
+        content="Knowledge with an explicit decay policy.",
+        memory_type=MemoryType.SEMANTIC,
+        decay_rate=0.5,
+        created_at=datetime(2025, 1, 1, tzinfo=UTC),
+    )
+
+    state_store = InMemoryAdaptiveStateStore()
+    state_store.save(
+        "agent-1",
+        AdaptiveModel(sample_count=5),
+    )
+
+    adaptive_strategy = AdaptiveStrategy(state_store)
+
+    engine = LifecycleEngine(
+        config=MemoryConfig(decay_strategy=DecayStrategy.ADAPTIVE),
+        adaptive_strategy=adaptive_strategy,
+    )
+
+    scores = engine.score_many(
+        [memory],
+        now=datetime(2026, 1, 1, tzinfo=UTC),
+        agent_id="agent-1",
+    )
+
+    assert 0.0 <= scores[memory.id] <= 1.0
+    assert scores[memory.id] != 1.0
+
+
+def test_adaptive_batch_scoring_loads_model_once():
+    class CountingStore(InMemoryAdaptiveStateStore):
+        def __init__(self):
+            super().__init__()
+            self.load_count = 0
+
+        def load(self, agent_id):
+            self.load_count += 1
+            return super().load(agent_id)
+
+    state_store = CountingStore()
+    state_store.save(
+        "agent-1",
+        AdaptiveModel(sample_count=5),
+    )
+
+    adaptive_strategy = AdaptiveStrategy(state_store)
+
+    engine = LifecycleEngine(
+        config=MemoryConfig(decay_strategy=DecayStrategy.ADAPTIVE),
+        adaptive_strategy=adaptive_strategy,
+    )
+
+    memories = [
+        Memory(
+            content=f"Memory {index}",
+            memory_type=MemoryType.EPISODIC,
+            created_at=datetime(2025, 1, index + 1, tzinfo=UTC),
+        )
+        for index in range(3)
+    ]
+
+    scores = engine.score_many(
+        memories,
+        now=datetime(2026, 1, 1, tzinfo=UTC),
+        agent_id="agent-1",
+    )
+
+    assert len(scores) == 3
+    assert state_store.load_count == 1

@@ -2,14 +2,18 @@ from datetime import UTC, datetime
 
 import pytest
 
+from memory_on_steroids.adaptive.state.in_memory import (
+    InMemoryAdaptiveStateStore,
+)
+from memory_on_steroids.adaptive.strategy import AdaptiveStrategy
 from memory_on_steroids.config import MemoryConfig
 from memory_on_steroids.lifecycle.engine import LifecycleEngine
-from memory_on_steroids.models import Memory
+from memory_on_steroids.models import AdaptiveModel, Memory
 from memory_on_steroids.retrieval.base import MemoryRanker
 from memory_on_steroids.retrieval.engine import RetrievalEngine
 from memory_on_steroids.retrieval.fusion import RankFusion
 from memory_on_steroids.storage import InMemoryStore
-from memory_on_steroids.types import MemoryType
+from memory_on_steroids.types import DecayStrategy, MemoryType
 
 NOW = datetime(2026, 12, 16, tzinfo=UTC)
 
@@ -255,3 +259,112 @@ def test_retrieval_uses_current_utc_time_when_is_omitted():
     assert before_retrieval <= lifecycle_engine.received_now <=after_retrieval
 
 
+
+def test_adaptive_retrieval_with_agent_id():
+    store = InMemoryStore()
+
+    memory = Memory(
+        content="User prefers Python.",
+        memory_type=MemoryType.EPISODIC,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    store.add(memory)
+
+    state_store = InMemoryAdaptiveStateStore()
+    state_store.save(
+        "agent-1",
+        AdaptiveModel(sample_count=5),
+    )
+
+    adaptive_strategy = AdaptiveStrategy(state_store)
+
+    lifecycle_engine = LifecycleEngine(
+        config=MemoryConfig(decay_strategy=DecayStrategy.ADAPTIVE),
+        adaptive_strategy=adaptive_strategy,
+    )
+
+    engine = RetrievalEngine(
+        store=store,
+        lifecycle_engine=lifecycle_engine,
+    )
+
+    results = engine.retrieve(
+        now=NOW,
+        agent_id="agent-1",
+    )
+
+    assert results == [memory]
+
+
+def test_adaptive_retrieval_rejects_missing_agent_id():
+    store = InMemoryStore()
+
+    memory = Memory(
+        content="User prefers Python.",
+        memory_type=MemoryType.EPISODIC,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    store.add(memory)
+
+    state_store = InMemoryAdaptiveStateStore()
+    adaptive_strategy = AdaptiveStrategy(state_store)
+
+    lifecycle_engine = LifecycleEngine(
+        config=MemoryConfig(decay_strategy=DecayStrategy.ADAPTIVE),
+        adaptive_strategy=adaptive_strategy,
+    )
+
+    engine = RetrievalEngine(
+        store=store,
+        lifecycle_engine=lifecycle_engine,
+    )
+
+    with pytest.raises(TypeError, match="agent_id must be a string"):
+        engine.retrieve(now=NOW)
+
+
+def test_adaptive_retrieval_supports_independent_agent_models():
+    store = InMemoryStore()
+
+    memory = Memory(
+        content="User prefers Python.",
+        memory_type=MemoryType.EPISODIC,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    store.add(memory)
+
+    state_store = InMemoryAdaptiveStateStore()
+
+    state_store.save(
+        "agent-1",
+        AdaptiveModel(bias=5.0, sample_count=5),
+    )
+    state_store.save(
+        "agent-2",
+        AdaptiveModel(bias=-5.0, sample_count=5),
+    )
+
+    adaptive_strategy = AdaptiveStrategy(state_store)
+
+    lifecycle_engine = LifecycleEngine(
+        config=MemoryConfig(decay_strategy=DecayStrategy.ADAPTIVE),
+        adaptive_strategy=adaptive_strategy,
+    )
+
+    engine = RetrievalEngine(
+        store=store,
+        lifecycle_engine=lifecycle_engine,
+    )
+
+    results_agent_1 = engine.retrieve(
+        now=NOW,
+        agent_id="agent-1",
+    )
+
+    results_agent_2 = engine.retrieve(
+        now=NOW,
+        agent_id="agent-2",
+    )
+
+    assert results_agent_1 == [memory]
+    assert results_agent_2 == [memory]

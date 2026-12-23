@@ -1,3 +1,4 @@
+
 from datetime import UTC, datetime
 from typing import Any
 
@@ -13,35 +14,34 @@ class RetrievalEngine:
     """Retrieve, filter, and rank memories."""
 
     def __init__(
-            self,
-            store: MemoryStore,
-            ranker: MemoryRanker | None = None,
-            lifecycle_engine: LifecycleEngine | None = None,
-            rank_fusion: RankFusion | None= None
+        self,
+        store: MemoryStore,
+        ranker: MemoryRanker | None = None,
+        lifecycle_engine: LifecycleEngine | None = None,
+        rank_fusion: RankFusion | None = None,
     ) -> None:
         self.store = store
         self.ranker = ranker
         self.lifecycle_engine = lifecycle_engine
-        self.rank_fusion = (rank_fusion if rank_fusion is not None else RankFusion())
+        self.rank_fusion = (
+            rank_fusion if rank_fusion is not None else RankFusion()
+        )
 
     def retrieve(
-            self,
-            query: str ="",
-            memory_type: MemoryType | None=None,
-            source: str | None=None,
-            metadata: dict[str,Any] | None = None,
-            created_after: datetime | None=None,
-            created_before: datetime | None = None,
-            limit: int | None = None,
-            offset: int =0,
-            *,
-            now: datetime | None = None
-
-
+        self,
+        query: str = "",
+        memory_type: MemoryType | None = None,
+        source: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        created_after: datetime | None = None,
+        created_before: datetime | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+        *,
+        now: datetime | None = None,
+        agent_id: str | None = None,
     ) -> list[Memory]:
-        """Retrieve memories using filters and an optional ranking strategy."""
-
-       
+        """Retrieve memories using filters and optional ranking strategies."""
 
         memory_query = MemoryQuery(
             query=query,
@@ -49,9 +49,9 @@ class RetrievalEngine:
             source=source,
             metadata=metadata,
             created_after=created_after,
-            created_before = created_before,
+            created_before=created_before,
             limit=None,
-            offset =0
+            offset=0,
         )
 
         filtered_memories = self.store.search(memory_query)
@@ -63,7 +63,6 @@ class RetrievalEngine:
             if now.tzinfo is None or now.utcoffset() is None:
                 raise ValueError("now must be timezone-aware")
 
-        
         relevance_ranking = None
         lifecycle_ranking = None
 
@@ -71,47 +70,47 @@ class RetrievalEngine:
         if self.ranker is not None:
             relevance_ranking = self.ranker.rank(
                 query,
-                filtered_memories
+                filtered_memories,
             )
 
-        # Generate lifecycle ranking.
+        # Generate lifecycle ranking using batch scoring.
         if self.lifecycle_engine is not None:
-            lifecycle_scores = {
-                memory.id: self.lifecycle_engine.score(
-                    memory,
-                    now=now
+            if hasattr(self.lifecycle_engine, "score_many"):
+                lifecycle_scores = self.lifecycle_engine.score_many(
+                    filtered_memories,
+                    now=now,
+                    agent_id=agent_id,
                 )
-                for memory in filtered_memories
-            }
+            else:
+                lifecycle_scores = {
+                    memory.id: self.lifecycle_engine.score(
+                        memory,
+                        now=now,
+                    )
+                    for memory in filtered_memories
+                }
 
             lifecycle_ranking = sorted(
                 filtered_memories,
                 key=lambda memory: lifecycle_scores[memory.id],
-                reverse = True
+                reverse=True,
             )
 
-            # Combine both rankings when both are available.
-
+        # Combine rankings when both are available.
         if relevance_ranking is not None and lifecycle_ranking is not None:
             filtered_memories = self.rank_fusion.combine(
                 relevance_ranking,
-                lifecycle_ranking
+                lifecycle_ranking,
             )
         elif relevance_ranking is not None:
             filtered_memories = relevance_ranking
-
         elif lifecycle_ranking is not None:
             filtered_memories = lifecycle_ranking
 
+        # Apply pagination after ranking.
         filtered_memories = filtered_memories[offset:]
 
         if limit is not None:
-             filtered_memories = filtered_memories[:limit]
+            filtered_memories = filtered_memories[:limit]
 
         return filtered_memories
-
-             
-
-    
-
-

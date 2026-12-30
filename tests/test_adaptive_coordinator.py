@@ -16,12 +16,21 @@ from memory_on_steroids.models import (
     AdaptiveModel,
     Memory,
 )
+from memory_on_steroids.observability.base import EventObserver
+from memory_on_steroids.observability.emitter import EventEmitter
+from memory_on_steroids.observability.models import ObservabilityEvent
 from memory_on_steroids.types import FeedbackSource, MemoryType
 
 # -------------------------------------------------------------------
 # Fixtures
 # -------------------------------------------------------------------
 
+class MockObserver(EventObserver):
+    def __init__(self):
+        self.events = []
+
+    def on_event(self, event: ObservabilityEvent) -> None:
+        self.events.append(event)
 
 @pytest.fixture
 def now():
@@ -65,6 +74,21 @@ def coordinator(state_store):
         feature_extractor=AdaptiveFeatureExtractor(),
         state_store=state_store,
     )
+
+@pytest.fixture
+def observed_coordinator(state_store):
+    emitter = EventEmitter()
+    observer = MockObserver()
+    emitter.register(observer)
+
+    coordinator = AdaptiveLearningCoordinator(
+        learner=AdaptiveLearner(),
+        feature_extractor=AdaptiveFeatureExtractor(),
+        state_store=state_store,
+        event_emitter=emitter,
+    )
+
+    return coordinator, observer
 
 
 # -------------------------------------------------------------------
@@ -317,3 +341,145 @@ def test_does_not_save_model_when_learning_fails(
         )
 
     assert state_store.load("agent-1") is None
+
+# -------------------------------------------------------------------
+# Observability tests
+# -------------------------------------------------------------------
+
+
+def test_successful_learning_emits_expected_events(
+    observed_coordinator, memory, feedback, now
+):
+    coordinator, observer = observed_coordinator
+
+    coordinator.learn(
+        memory,
+        feedback,
+        agent_id="agent-1",
+        now=now,
+        decay_rate=0.1,
+    )
+
+    event_names = [event.name for event in observer.events]
+
+    assert event_names == [
+        "adaptive_learning.started",
+        "adaptive_learning.feedback_processed",
+        "adaptive_learning.completed",
+    ]
+
+
+def test_started_event_contains_correct_metadata(
+    observed_coordinator, memory, feedback, now
+):
+    coordinator, observer = observed_coordinator
+
+    coordinator.learn(
+        memory,
+        feedback,
+        agent_id="agent-1",
+        now=now,
+        decay_rate=0.1,
+    )
+
+    event = observer.events[0]
+
+    assert event.metadata["agent_id"] == "agent-1"
+    assert event.metadata["memory_id"] == memory.id
+
+
+def test_completed_event_contains_duration(
+    observed_coordinator, memory, feedback, now
+):
+    coordinator, observer = observed_coordinator
+
+    coordinator.learn(
+        memory,
+        feedback,
+        agent_id="agent-1",
+        now=now,
+        decay_rate=0.1,
+    )
+
+    event = observer.events[-1]
+
+    assert event.name == "adaptive_learning.completed"
+    assert event.metadata["duration_ms"] >= 0
+
+
+def test_learning_failure_emits_failed_event(
+    observed_coordinator, memory, feedback, now, monkeypatch
+):
+    coordinator, observer = observed_coordinator
+
+    def fail_extraction(*args, **kwargs):
+        raise RuntimeError("Feature extraction failed")
+
+    monkeypatch.setattr(
+        coordinator.feature_extractor,
+        "extract",
+        fail_extraction,
+    )
+
+    with pytest.raises(RuntimeError, match="Feature extraction failed"):
+        coordinator.learn(
+            memory,
+            feedback,
+            agent_id="agent-1",
+            now=now,
+            decay_rate=0.1,
+        )
+
+    event = observer.events[-1]
+
+    assert event.name == "adaptive_learning.failed"
+    assert event.metadata["agent_id"] == "agent-1"
+    assert event.metadata["memory_id"] == memory.id
+    assert event.metadata["error_type"] == "RuntimeError"
+    assert event.metadata["duration_ms"] >= 0
+
+
+def test_invalid_input_does_not_emit_events(
+    observed_coordinator, feedback, now
+):
+    coordinator, observer = observed_coordinator
+
+    with pytest.raises(TypeError, match="memory must be"):
+        coordinator.learn(
+            "invalid",
+            feedback,
+            agent_id="agent-1",
+            now=now,
+            decay_rate=0.1,
+        )
+
+    assert observer.events == []
+
+def test_learning_failure_preserves_original_exception(
+    observed_coordinator, memory, feedback, now, monkeypatch
+):
+    coordinator, observer = observed_coordinator
+
+    original_error = RuntimeError("Original learning error")
+
+    def fail_learning(*args, **kwargs):
+        raise original_error
+
+    monkeypatch.setattr(
+        coordinator.learner,
+        "update",
+        fail_learning,
+    )
+
+    with pytest.raises(RuntimeError) as exc_info:
+        coordinator.learn(
+            memory,
+            feedback,
+            agent_id="agent-1",
+            now=now,
+            decay_rate=0.1,
+        )
+
+    assert exc_info.value is original_error
+    assert observer.events[-1].name == "adaptive_learning.failed"
+    assert observer.events[-1].metadata["error_type"] == "RuntimeError"

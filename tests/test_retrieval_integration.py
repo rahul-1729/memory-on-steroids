@@ -9,6 +9,9 @@ from memory_on_steroids.adaptive.strategy import AdaptiveStrategy
 from memory_on_steroids.config import MemoryConfig
 from memory_on_steroids.lifecycle.engine import LifecycleEngine
 from memory_on_steroids.models import AdaptiveModel, Memory
+from memory_on_steroids.observability.base import EventObserver
+from memory_on_steroids.observability.emitter import EventEmitter
+from memory_on_steroids.observability.models import ObservabilityEvent
 from memory_on_steroids.retrieval.base import MemoryRanker
 from memory_on_steroids.retrieval.engine import RetrievalEngine
 from memory_on_steroids.retrieval.fusion import RankFusion
@@ -35,6 +38,13 @@ class RecordingLifecycleEngine:
     def score(self, memory: Memory, *, now: datetime) -> float:
         self.received_now = now
         return 1.0
+
+class RecordingObserver(EventObserver):
+    def __init__(self):
+        self.events: list[ObservabilityEvent] = []
+
+    def on_event(self, event: ObservabilityEvent) -> None:
+        self.events.append(event)
 
 
 @pytest.fixture
@@ -549,3 +559,142 @@ def test_retrieval_uses_equal_weights_by_default(store, memories):
     assert {memory.id for memory in results} == {
         memory.id for memory in memories
     }
+
+
+# --------------------------------------------------
+# Retrieval observability integration
+# --------------------------------------------------
+
+def test_retrieval_works_without_event_emitter(store):
+    memory = Memory(
+        content="Test memory",
+        memory_type=MemoryType.EPISODIC,
+    )
+    store.add(memory)
+
+    engine = RetrievalEngine(store=store)
+
+    results = engine.retrieve()
+
+    assert results == [memory]
+
+
+def test_retrieval_emits_started_event(store):
+    memory = Memory(
+        content="Test memory",
+        memory_type=MemoryType.EPISODIC,
+    )
+    store.add(memory)
+
+    emitter = EventEmitter()
+    observer = RecordingObserver()
+    emitter.register(observer)
+
+    engine = RetrievalEngine(
+        store=store,
+        event_emitter=emitter,
+    )
+
+    engine.retrieve()
+
+    assert observer.events[0].name == "retrieval.started"
+
+
+def test_retrieval_emits_completed_event(store):
+    memory = Memory(
+        content="Test memory",
+        memory_type=MemoryType.EPISODIC,
+    )
+    store.add(memory)
+
+    emitter = EventEmitter()
+    observer = RecordingObserver()
+    emitter.register(observer)
+
+    engine = RetrievalEngine(
+        store=store,
+        event_emitter=emitter,
+    )
+
+    engine.retrieve()
+
+    assert observer.events[-1].name == "retrieval.completed"
+
+
+def test_retrieval_completion_contains_duration(store):
+    memory = Memory(
+        content="Test memory",
+        memory_type=MemoryType.EPISODIC,
+    )
+    store.add(memory)
+
+    emitter = EventEmitter()
+    observer = RecordingObserver()
+    emitter.register(observer)
+
+    engine = RetrievalEngine(
+        store=store,
+        event_emitter=emitter,
+    )
+
+    engine.retrieve()
+
+    completed_event = observer.events[-1]
+
+    assert completed_event.metadata["duration_ms"] >= 0
+
+
+def test_retrieval_completion_contains_result_count(store):
+    for index in range(3):
+        store.add(
+            Memory(
+                content=f"Test memory {index}",
+                memory_type=MemoryType.EPISODIC,
+            )
+        )
+
+    emitter = EventEmitter()
+    observer = RecordingObserver()
+    emitter.register(observer)
+
+    engine = RetrievalEngine(
+        store=store,
+        event_emitter=emitter,
+    )
+
+    results = engine.retrieve(limit=2)
+
+    completed_event = observer.events[-1]
+
+    assert completed_event.metadata["result_count"] == len(results)
+    assert completed_event.metadata["result_count"] == 2
+
+
+def test_observability_preserves_retrieval_results(store):
+    memory_a = Memory(
+        content="Memory A",
+        memory_type=MemoryType.EPISODIC,
+    )
+    memory_b = Memory(
+        content="Memory B",
+        memory_type=MemoryType.EPISODIC,
+    )
+
+    store.add(memory_a)
+    store.add(memory_b)
+
+    engine_without_observability = RetrievalEngine(store=store)
+
+    emitter = EventEmitter()
+    observer = RecordingObserver()
+    emitter.register(observer)
+
+    engine_with_observability = RetrievalEngine(
+        store=store,
+        event_emitter=emitter,
+    )
+
+    results_without_observability = engine_without_observability.retrieve()
+    results_with_observability = engine_with_observability.retrieve()
+
+    assert results_with_observability == results_without_observability

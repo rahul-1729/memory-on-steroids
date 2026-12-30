@@ -1,9 +1,12 @@
 import math
 from datetime import UTC, datetime
+from time import perf_counter
 from typing import Any
 
 from memory_on_steroids.lifecycle.engine import LifecycleEngine
 from memory_on_steroids.models import Memory, MemoryQuery
+from memory_on_steroids.observability.emitter import EventEmitter
+from memory_on_steroids.observability.models import ObservabilityEvent
 from memory_on_steroids.retrieval.base import MemoryRanker
 from memory_on_steroids.retrieval.fusion import RankFusion
 from memory_on_steroids.storage import MemoryStore
@@ -21,6 +24,7 @@ class RetrievalEngine:
         rank_fusion: RankFusion | None = None,
         rankers: list[MemoryRanker] | None = None,
         ranking_weights: list[float] | None = None,
+        event_emitter: EventEmitter | None = None,
     ) -> None:
         if not isinstance(store, MemoryStore):
             raise TypeError("store must be a MemoryStore instance")
@@ -65,6 +69,10 @@ class RetrievalEngine:
                         "Each ranking weight must be finite and non-negative"
                     )
 
+        if event_emitter is not None and not isinstance(event_emitter, EventEmitter):
+            raise TypeError("event_emitter must be an EventEmitter instance")
+
+
         self.rankers = (
             [ranker]
             if ranker is not None
@@ -77,6 +85,8 @@ class RetrievalEngine:
             rank_fusion if rank_fusion is not None else RankFusion()
         )
         self.ranking_weights = ranking_weights
+
+        self.event_emitter=event_emitter
 
     def retrieve(
         self,
@@ -94,6 +104,16 @@ class RetrievalEngine:
     ) -> list[Memory]:
         """Retrieve memories using filters and optional ranking strategies."""
 
+        start_time = perf_counter()
+
+        if self.event_emitter is not None:
+            self.event_emitter.emit(
+                ObservabilityEvent(
+                    name="retrieval.started",
+                    component="retrieval",
+                    metadata={"query_length": len(query)}
+                )
+            )
         memory_query = MemoryQuery(
             query=query,
             memory_type=memory_type,
@@ -158,5 +178,19 @@ class RetrievalEngine:
 
         if limit is not None:
             filtered_memories = filtered_memories[:limit]
+
+        duration_ms = (perf_counter()-start_time)*1000
+
+        if self.event_emitter is not None:
+            self.event_emitter.emit(
+                ObservabilityEvent(
+                    name="retrieval.completed",
+                    component="retrieval",
+                    metadata={
+                        "duration_ms": duration_ms,
+                        "result_count": len(filtered_memories)
+                    },
+                )
+            )
 
         return filtered_memories

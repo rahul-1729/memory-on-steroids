@@ -1,4 +1,5 @@
 from datetime import datetime
+from time import perf_counter
 from typing import ClassVar
 
 from memory_on_steroids.adaptive.strategy import AdaptiveStrategy
@@ -7,6 +8,8 @@ from memory_on_steroids.lifecycle.base import LifecycleStrategy
 from memory_on_steroids.lifecycle.strategies.exponential import ExponentialStrategy
 from memory_on_steroids.lifecycle.strategies.hybrid import HybridStrategy
 from memory_on_steroids.models.memory import Memory
+from memory_on_steroids.observability.emitter import EventEmitter
+from memory_on_steroids.observability.models import ObservabilityEvent
 from memory_on_steroids.types import MemoryType
 
 
@@ -22,6 +25,7 @@ class LifecycleEngine:
         self,
         config: MemoryConfig,
         adaptive_strategy: AdaptiveStrategy | None = None,
+        event_emitter: EventEmitter | None = None
     ) -> None:
         if adaptive_strategy is not None and not isinstance(
             adaptive_strategy, AdaptiveStrategy
@@ -37,6 +41,11 @@ class LifecycleEngine:
 
         if adaptive_strategy is not None:
             self.strategies["adaptive"] = adaptive_strategy
+
+        if event_emitter is not None and not isinstance(event_emitter, EventEmitter):
+            raise TypeError("event_emitter must be an EventEmitter")
+
+        self.event_emitter = event_emitter
 
     def _get_strategy(self) -> LifecycleStrategy:
         strategy_name = self.config.decay_strategy.value
@@ -63,8 +72,24 @@ class LifecycleEngine:
         now: datetime,
         agent_id: str | None = None,
     ) -> float:
+        
+        start_time = perf_counter()
+        if self.event_emitter is not None:
+            self.event_emitter.emit(
+                ObservabilityEvent(
+                    name="lifecycle.scoring.started",
+                    component="lifecycle",
+                    metadata={
+                        "memory_id": memory.id,
+                        "memory_type": memory.memory_type.value
+                    }
+                )
+            )
+
         if not self.config.enable_decay:
-            return 1.0
+            score = 1.0
+            self._emit_scoring_completed(memory,score,start_time)
+            return score
 
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("now must be timezone-aware")
@@ -73,7 +98,9 @@ class LifecycleEngine:
             memory.memory_type in self.PERSISTENT_TYPES
             and memory.decay_rate is None
         ):
-            return 1.0
+            score = 1.0
+            self._emit_scoring_completed(memory,score,start_time)
+            return score
 
         decay_rate = (
             memory.decay_rate
@@ -85,18 +112,66 @@ class LifecycleEngine:
 
         if isinstance(strategy, AdaptiveStrategy):
             self._validate_agent_id(agent_id)
-
-            return strategy.score(
+            
+            score = strategy.score(
                 memory,
                 now=now,
                 decay_rate=decay_rate,
                 agent_id=agent_id,
             )
 
-        return strategy.score(
+            self._emit_scoring_completed(memory, score, start_time)
+            return score
+
+        score = strategy.score(
             memory,
             now=now,
             decay_rate=decay_rate,
+        )
+
+        self._emit_scoring_completed(memory, score, start_time)
+        return score
+
+    def _emit_scoring_completed(
+        self,
+        memory: Memory,
+        score: float,
+        start_time: float,
+    ) -> None:
+        if self.event_emitter is None:
+            return
+
+        self.event_emitter.emit(
+            ObservabilityEvent(
+                name="lifecycle.scoring.completed",
+                component="lifecycle",
+                metadata={
+                    "memory_id": memory.id,
+                    "score": score,
+                    "duration_ms": (perf_counter() - start_time) * 1000,
+                },
+            )
+        )
+
+    def _emit_batch_scoring_completed(
+        self,
+        memory_count: int,
+        scores: dict[str, float],
+        start_time: float,
+    ) -> None:
+        if self.event_emitter is None:
+            return
+
+        self.event_emitter.emit(
+            ObservabilityEvent(
+                name="lifecycle.batch_scoring.completed",
+                component="lifecycle",
+                metadata={
+                    "memory_count": memory_count,
+                    "scored_count": len(scores),
+                    "duration_ms": (perf_counter() - start_time) * 1000,
+                },
+            )
         )
 
     def score_many(
@@ -106,8 +181,24 @@ class LifecycleEngine:
         now: datetime,
         agent_id: str | None = None,
     ) -> dict[str, float]:
+        start_time=perf_counter()
+
+        if self.event_emitter is not None:
+            self.event_emitter.emit(
+                ObservabilityEvent(
+                    name="lifecycle.batch_scoring.started",
+                    component="lifecycle",
+                    metadata={
+                        "memory_count": len(memories)
+                    }
+                )
+            )
         if not self.config.enable_decay:
-            return {memory.id: 1.0 for memory in memories}
+            scores = {memory.id: 1.0 for memory in memories}
+            self._emit_batch_scoring_completed(
+                len(memories), scores, start_time
+            )
+            return scores
 
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("now must be timezone-aware")
@@ -128,6 +219,7 @@ class LifecycleEngine:
                 eligible_memories.append(memory)
 
         if not eligible_memories:
+            self._emit_batch_scoring_completed(len(memories), scores, start_time)
             return scores
 
         if isinstance(strategy, AdaptiveStrategy):
@@ -141,6 +233,9 @@ class LifecycleEngine:
             )
 
             scores.update(adaptive_scores)
+            self._emit_batch_scoring_completed(
+                            len(memories), scores, start_time
+                        )
             return scores
 
         for memory in eligible_memories:
@@ -149,4 +244,5 @@ class LifecycleEngine:
                 now=now,
             )
 
+        self._emit_batch_scoring_completed(len(memories), scores, start_time)
         return scores

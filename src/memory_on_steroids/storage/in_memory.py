@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from copy import deepcopy
+
 from memory_on_steroids.models import Memory, MemoryQuery
 from memory_on_steroids.storage.base import MemoryStore
 
@@ -14,22 +16,23 @@ class InMemoryStore(MemoryStore):
         if memory.id in self._memories:
             raise ValueError(f"Memory already exists: {memory.id}")
 
-        self._memories[memory.id]=memory
+        self._memories[memory.id] = deepcopy(memory)
 
     def get(self, memory_id:str)->Memory | None:
-        return self._memories.get(memory_id)
+        memory = self._memories.get(memory_id)
+        return deepcopy(memory) if memory is not None else None
 
     def update(self, memory: Memory)->None:
         if memory.id not in self._memories:
             raise KeyError(f"Memory not found: {memory.id}")
 
-        self._memories[memory.id]=memory
+        self._memories[memory.id] = deepcopy(memory)
 
     def delete(self, memory_id: str)->bool:
         return self._memories.pop(memory_id,None) is not None
 
     def list(self)->list[Memory]:
-        return list(self._memories.values())
+        return deepcopy(list(self._memories.values()))
 
     def search(self, query:MemoryQuery)-> list[Memory]:
         """Retrieve memories matching structured query filters"""
@@ -58,4 +61,4 @@ class InMemoryStore(MemoryStore):
         ]
 
 
-        return memories
+        return deepcopy(memories)

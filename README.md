@@ -1,7 +1,7 @@
 ﻿# Memory on Steroids
 
 <p align="center">
-  <img src="assets/banner.png" alt="Memory on Steroids project banner" width="700">
+  <img src="assets/banner.gif" alt="Memory on Steroids project banner" width="700">
 </p>
 
 <p align="center">

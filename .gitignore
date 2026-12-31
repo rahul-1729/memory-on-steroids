@@ -9,4 +9,5 @@ wheels/
 memory-on-steroids.code-workspace
 
 # Virtual environments
+.env
 .venv

@@ -1,10 +1,10 @@
 [project]
 name = "memory-on-steroids"
-version = "0.1.0"
-description = "Memory on Steroids is a modular, framework-agnostic memory management library for AI agents, inspired by CoALA. It provides four memory types: working, episodic, semantic, and procedural, helping agents retain knowledge, recall experiences, manage context, learn from interactions, and retrieve relevant information efficiently."
+version = "0.2.0"
+description = "Build smarter AI agent memory with adaptive learning, intelligent retrieval, lifecycle management, and memory consolidation."
 readme = "README.md"
 authors = [
-    { name = "rahhul-1729", email = "workwithrahul462@gmail.com" }
+    { name = "Rahul Kumar", email = "workwithrahul462@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [

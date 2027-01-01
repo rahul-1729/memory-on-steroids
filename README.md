@@ -127,9 +127,9 @@ A memory-management system needs to consider what happens after a memory is crea
 5. **Prioritization:** rank candidates using relevance and lifecycle signals.
 6. **Access and feedback:** record usage and receive feedback about usefulness.
 7. **Consolidation:** combine related experiences into more general knowledge where appropriate.
-8. **Retention or forgetting:** determine whether a memory should continue to receive retrieval priority or eventually be archived or removed.
+8. **Retention or forgetting:** determine whether a memory should continue to receive retrieval priority or eventually be archived.
 
-These are conceptual lifecycle stages, not a mandatory automatic pipeline. The application decides when to create memories, collect feedback, run consolidation, or delete records.
+These are conceptual lifecycle stages, not a mandatory automatic pipeline. The application decides when to create memories, collect feedback, run consolidation, or decay records.
 
 In particular, **decay is not the same as deletion**. Lifecycle scoring changes the priority of a memory during retrieval. It does not automatically remove the memory from the underlying store.
 
@@ -167,7 +167,7 @@ pip install memory-on-steroids
 To install a specific release:
 
 ```bash
-pip install memory-on-steroids==0.1.0
+pip install memory-on-steroids==0.2.0
 ```
 
 The package is also compatible with environments managed by `uv`:
